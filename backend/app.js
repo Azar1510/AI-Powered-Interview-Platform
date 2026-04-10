@@ -1,54 +1,97 @@
-import express from "express"
-import cors from "cors"
-import dotenv from "dotenv"
-import { OpenAI } from "openai/client.js"
+import express from "express";
+import cors from "cors";
+import dotenv from "dotenv";
+import OpenAI from "openai";
 
-dotenv.config()
-const app = express()
-app.use(cors())
-app.use(express.json())
+dotenv.config();
 
+const app = express();
+
+// ✅ Security check
+if (!process.env.NVIDIA_API_KEY) {
+  console.error("❌ Missing NVIDIA_API_KEY in .env");
+  process.exit(1);
+}
+
+// ✅ Middleware
+app.use(cors({
+  origin: "http://localhost:5173"
+}));
+app.use(express.json());
+
+// ✅ OpenAI-compatible client (NVIDIA endpoint)
 const client = new OpenAI({
-    apiKey: process.env.NVIDIA_API_KEY,
-    baseURL: "https://integrate.api.nvidia.com/v1"
-})
+  apiKey: process.env.NVIDIA_API_KEY,
+  baseURL: "https://integrate.api.nvidia.com/v1",
+});
 
+/* ─────────────────────────────
+   GENERATE QUESTIONS
+───────────────────────────── */
 app.post("/api/generate", async (req, res) => {
-    const { role, level, techstack } = req.body
-    try {
-        const response = await client.chat.completions.create({
-            model: "meta/llama-3.1-70b-instruct",
-            messages: [
-                {
-                    role: "user",
-                    content: `You are a professional interviewer.
-Generate 5 ${level} level interview questions for a ${role}.
-Focus on: ${Array.isArray(techstack) ? techstack.join(", ") : techstack}.
-Keep questions clear and concise.`
-                }
-            ],
-            temperature: 0.5,
-            max_tokens: 500,
-        })
+  const { role, level, techstack } = req.body;
 
-        res.json({
-            questions: response.choices[0].message.content
-        })
-    } catch (error) {
-        console.log(error)
-        res.status(500).json({ error: "Something Went Wrong" })
+  try {
+    const prompt = `
+      You are a senior FAANG-level interviewer.
+      Generate 5 HIGHLY SPECIFIC, scenario-based interview questions for a ${role} (${level} level).
+      Tech stack: ${techstack.join(", ")}.
+      
+      Return ONLY a JSON array of strings. Do not include any intro or outro text.
+      Example: ["Question 1", "Question 2"]
+    `;
+
+    const response = await client.chat.completions.create({
+      model: "meta/llama-3.1-70b-instruct",
+      messages: [{ role: "user", content: prompt }],
+      temperature: 0.8,
+    });
+
+    const content = response.choices[0].message.content;
+    
+    // 💡 IMPROVED PARSING: Find the first '[' and last ']'
+    const jsonStart = content.indexOf("[");
+    const jsonEnd = content.lastIndexOf("]") + 1;
+    const jsonString = content.slice(jsonStart, jsonEnd);
+
+    try {
+      const questions = JSON.parse(jsonString);
+      res.json({ questions });
+    } catch (parseError) {
+      console.error("JSON Parse Failed. Raw content:", content);
+      // Fallback: split by line if JSON fails, but strip numbers
+      const fallback = content
+        .split("\n")
+        .filter(q => q.trim() && q.length > 10)
+        .map(q => q.replace(/^\d+\.\s*/, "").replace(/[\[\]"]/g, "").trim());
+      
+      res.json({ questions: fallback.slice(0, 5) });
     }
-})
+  } catch (error) {
+    res.status(500).json({ error: "Failed to generate questions" });
+  }
+});
+
+/* ─────────────────────────────
+   EVALUATE ANSWERS
+───────────────────────────── */
 app.post("/api/evaluate", async (req, res) => {
   const { role, level, techstack, questions, answers } = req.body;
+
+  // ✅ Validation
+  if (!role || !level || !questions || !answers) {
+    return res.status(400).json({
+      error: "Missing required fields",
+    });
+  }
 
   try {
     const prompt = `
 You are an expert technical interviewer.
 
-Evaluate the candidate's answers.
+Evaluate the candidate answers.
 
-Return ONLY valid JSON in this format:
+Return ONLY valid JSON:
 {
   "results": [
     {
@@ -68,7 +111,7 @@ Questions:
 ${questions.map((q, i) => `${i + 1}. ${q}`).join("\n")}
 
 Answers:
-${answers.map((a, i) => `${i + 1}. ${a}`).join("\n")}
+${answers.map((a, i) => `${i + 1}. ${a || "No answer"}`).join("\n")}
 `;
 
     const response = await client.chat.completions.create({
@@ -80,17 +123,32 @@ ${answers.map((a, i) => `${i + 1}. ${a}`).join("\n")}
 
     let raw = response.choices[0].message.content;
 
-    // 🔧 Clean response (important for LLMs)
+    // ✅ Clean output
     raw = raw.replace(/```json|```/g, "").trim();
 
-    const parsed = JSON.parse(raw);
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return res.status(500).json({
+        error: "Invalid JSON returned from AI",
+        raw,
+      });
+    }
 
     res.json(parsed);
 
   } catch (error) {
-    console.error(error);
+    console.error("🔥 Evaluation Error:", error.response?.data || error.message);
     res.status(500).json({ error: "Evaluation failed" });
   }
 });
 
-app.listen(5000, () => console.log("Server Running At Port http://localhost:5000"))
+/* ─────────────────────────────
+   START SERVER
+───────────────────────────── */
+const PORT = 5000;
+
+app.listen(PORT, () => {
+  console.log(`🚀 Server running at http://localhost:${PORT}`);
+});

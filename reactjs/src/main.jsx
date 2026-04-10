@@ -6,7 +6,7 @@ import Results from './Result.jsx'
 import { BrowserRouter, Routes, Route } from 'react-router-dom' // ✅ FIXED
 
 createRoot(document.getElementById('root')).render(
-  <BrowserRouter>
+  <BrowserRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}}>
     <Routes>
       <Route path="/" element={<App />} />
       <Route path="/result" element={<Results />} />
