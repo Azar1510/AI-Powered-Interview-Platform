@@ -160,6 +160,30 @@ const styles = `
   }
   .overall-feedback-label { font-family:'Fira Code',monospace; font-size:.58rem; color:var(--cyan); letter-spacing:.15em; text-transform:uppercase; margin-bottom:.6rem; display:flex; align-items:center; gap:.4rem; }
 
+  /* ── Roadmap CTA Button ── */
+  .roadmap-cta {
+    display:flex; align-items:center; justify-content:center; gap:1rem;
+    max-width:860px; margin:0 auto 2.5rem; animation:fadeUp .6s .3s cubic-bezier(.16,1,.3,1) both;
+  }
+  .roadmap-btn {
+    display:inline-flex; align-items:center; gap:.7rem;
+    background:linear-gradient(135deg, rgba(139,92,246,.15) 0%, rgba(0,212,255,.12) 100%);
+    border:1px solid rgba(139,92,246,.45); color:var(--violet);
+    font-family:'Fira Code',monospace; font-size:.72rem; letter-spacing:.12em; text-transform:uppercase;
+    padding:.9rem 2rem; border-radius:100px; cursor:pointer; font-weight:500;
+    transition:all .25s; position:relative; overflow:hidden;
+    box-shadow:0 0 24px rgba(139,92,246,.2);
+  }
+  .roadmap-btn::before {
+    content:''; position:absolute; inset:0;
+    background:linear-gradient(135deg, rgba(139,92,246,.25), rgba(0,212,255,.2));
+    opacity:0; transition:opacity .25s;
+  }
+  .roadmap-btn:hover { transform:translateY(-2px); box-shadow:0 0 40px rgba(139,92,246,.35); border-color:rgba(139,92,246,.7); color:var(--cyan); }
+  .roadmap-btn:hover::before { opacity:1; }
+  .roadmap-btn-icon { font-size:1.1rem; position:relative; }
+  .roadmap-btn-text { position:relative; }
+
   .results-grid { max-width:860px; margin:0 auto; }
 
   .section-header {
@@ -321,7 +345,6 @@ export default function Result() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // ✅ All state declarations FIRST — before any useEffect or logic
   const [evaluation, setEvaluation] = useState(null);
   const [loading,    setLoading]    = useState(true);
   const [error,      setError]      = useState("");
@@ -329,14 +352,12 @@ export default function Result() {
 
   const { role, level, techStack, questions, answers, evaluation: preEval } = location.state || {};
 
-  // Advance loading steps animation
   useEffect(() => {
     if (!loading) return;
     const iv = setInterval(() => setStepIdx(i => Math.min(i + 1, STEPS.length - 1)), 900);
     return () => clearInterval(iv);
   }, [loading]);
 
-  // Load evaluation — use pre-computed result if available, else call API
   useEffect(() => {
     if (!questions || !answers) {
       setError("⚠ No session data found. Please go back and complete the interview.");
@@ -345,15 +366,10 @@ export default function Result() {
     }
 
     if (preEval) {
-      // ✅ Backend already returned evaluation — map shape to UI format
       try {
-        // Handle both backend shape { results, overall_score, overall_feedback }
-        // and direct Anthropic shape { overallScore, overallFeedback, questionResults }
         if (preEval.questionResults) {
-          // Already in the right shape (came from Anthropic directly in App.jsx)
           setEvaluation(preEval);
         } else {
-          // Came from Express backend with LLaMA
           setEvaluation({
             overallScore: preEval.overall_score ?? 0,
             overallFeedback: preEval.overall_feedback ?? "",
@@ -369,7 +385,6 @@ export default function Result() {
       }
       setLoading(false);
     } else {
-      // Fallback: call Anthropic directly from browser
       callAnthropicEval({ role, level, techStack, questions, answers })
         .then(data => { setEvaluation(data); setLoading(false); })
         .catch(err  => { setError(`⚠ Evaluation failed: ${err.message}`); setLoading(false); });
@@ -381,6 +396,13 @@ export default function Result() {
   const ringColor = getRingColor(avg);
   const dashOff   = 283 - (avg / 10) * 283;
   const answered  = answers?.filter(a => a?.trim()).length ?? 0;
+
+  /* ── Navigate to roadmap page ── */
+  const handleViewRoadmap = () => {
+    navigate("/roadmap", {
+      state: { role, level, techStack },
+    });
+  };
 
   return (
     <>
@@ -478,6 +500,15 @@ export default function Result() {
 
                 </div>
               </div>
+            </div>
+
+            {/* ── Roadmap CTA ── */}
+            <div className="roadmap-cta">
+              <button className="roadmap-btn" onClick={handleViewRoadmap}>
+                <span className="roadmap-btn-icon">🗺️</span>
+                <span className="roadmap-btn-text">View Learning Roadmap</span>
+                <span style={{ opacity: 0.6, fontSize: ".65rem" }}>→</span>
+              </button>
             </div>
 
             <div className="results-grid">

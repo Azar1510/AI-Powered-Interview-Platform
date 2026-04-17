@@ -118,7 +118,7 @@ ${answers.map((a, i) => `${i + 1}. ${a || "No answer"}`).join("\n")}
       model: "meta/llama-3.1-70b-instruct",
       messages: [{ role: "user", content: prompt }],
       temperature: 0.3,
-      max_tokens: 1200,
+      max_tokens: 800,
     });
 
     let raw = response.choices[0].message.content;
@@ -143,7 +143,78 @@ ${answers.map((a, i) => `${i + 1}. ${a || "No answer"}`).join("\n")}
     res.status(500).json({ error: "Evaluation failed" });
   }
 });
+/* ─────────────────────────────
+   GENERATE ROADMAP
+───────────────────────────── */
+app.post("/api/roadmap", async (req, res) => {
+  const { role, level, techstack } = req.body;
 
+  if (!role || !techstack) {
+    return res.status(400).json({ error: "Missing fields" });
+  }
+
+  try {
+    const prompt = `
+You are a senior engineering mentor.
+
+Create a structured learning roadmap.
+
+Return ONLY valid JSON:
+{
+  "title": "...",
+  "description": "...",
+  "sections": [
+    {
+      "title": "...",
+      "nodes": [
+        {
+          "label": "...",
+          "description": "...",
+          "priority": "essential" | "important" | "optional" | "bonus"
+        }
+      ]
+    }
+  ]
+}
+
+Role: ${role}
+Level: ${level}
+Tech stack: ${techstack.join(", ")}
+
+Rules:
+- 5-7 sections
+- 4-6 topics per section
+- Keep labels short
+- Make it practical
+`;
+
+    const response = await client.chat.completions.create({
+      model: "meta/llama-3.1-70b-instruct",
+      messages: [{ role: "user", content: prompt }],
+      temperature: 0.5,
+      max_tokens: 2000,
+    });
+
+    let raw = response.choices[0].message.content;
+
+    // Clean JSON
+    raw = raw.replace(/```json|```/g, "").trim();
+
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      console.error("❌ Roadmap JSON parse failed:", raw);
+      return res.status(500).json({ error: "Invalid JSON from AI", raw });
+    }
+
+    res.json(parsed);
+
+  } catch (error) {
+    console.error("🔥 Roadmap Error:", error.message);
+    res.status(500).json({ error: "Failed to generate roadmap" });
+  }
+});
 /* ─────────────────────────────
    START SERVER
 ───────────────────────────── */
